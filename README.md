@@ -6,6 +6,11 @@ for delay, output location, file format, and filename mode.
 
 ![Auto Export docker screenshot](_docs/screenshot.png)
 
+## Compatibility
+
+- Krita 6.x (Qt6/PyQt6)
+- Krita 5.x (Qt5/PyQt5)
+
 ## Features
 
 - Debounced export after user activity stops (mouse, tablet, or keyboard)

@@ -2,29 +2,76 @@ import os
 import re
 from datetime import datetime
 
-from krita import Krita, DockWidgetFactory, DockWidgetFactoryBase, DockWidget, InfoObject
+from krita import DockWidget, DockWidgetFactory, DockWidgetFactoryBase, InfoObject, Krita
 
-from PyQt5.QtCore import QObject, QTimer, QEvent, Qt
-from PyQt5.QtWidgets import (
-    QApplication,
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QCheckBox,
-    QDoubleSpinBox,
-    QComboBox,
-    QFileDialog,
-    QRadioButton,
-    QButtonGroup,
-    QMessageBox,
-)
+try:
+    # Krita 6.x (Qt6/PyQt6)
+    from PyQt6.QtCore import QEvent, QObject, QTimer
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QButtonGroup,
+        QCheckBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QFileDialog,
+        QHBoxLayout,
+        QLabel,
+        QLineEdit,
+        QMessageBox,
+        QPushButton,
+        QRadioButton,
+        QVBoxLayout,
+        QWidget,
+    )
+except ImportError:
+    # Krita 5.x (Qt5/PyQt5)
+    from PyQt5.QtCore import QEvent, QObject, QTimer
+    from PyQt5.QtWidgets import (
+        QApplication,
+        QButtonGroup,
+        QCheckBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QFileDialog,
+        QHBoxLayout,
+        QLabel,
+        QLineEdit,
+        QMessageBox,
+        QPushButton,
+        QRadioButton,
+        QVBoxLayout,
+        QWidget,
+    )
 
 
 PLUGIN_ID = "auto_export"
 SETTINGS_GROUP = "auto_export"
+
+
+def _dock_right_position():
+    dock_position = getattr(DockWidgetFactoryBase, "DockPosition", None)
+    if dock_position is not None and hasattr(dock_position, "DockRight"):
+        return dock_position.DockRight
+    return DockWidgetFactoryBase.DockRight
+
+
+def _event_type(name: str):
+    qevent_type = getattr(QEvent, "Type", None)
+    if qevent_type is not None and hasattr(qevent_type, name):
+        return getattr(qevent_type, name)
+    return getattr(QEvent, name)
+
+
+ACTIVITY_EVENT_TYPES = (
+    _event_type("TabletPress"),
+    _event_type("TabletMove"),
+    _event_type("TabletRelease"),
+    _event_type("MouseButtonPress"),
+    _event_type("MouseMove"),
+    _event_type("MouseButtonRelease"),
+    _event_type("KeyPress"),
+    _event_type("KeyRelease"),
+)
 
 
 def _read_setting(key: str, default: str) -> str:
@@ -109,16 +156,7 @@ class AutoExportEventFilter(QObject):
             return False
 
         t = event.type()
-        if t in (
-            QEvent.TabletPress,
-            QEvent.TabletMove,
-            QEvent.TabletRelease,
-            QEvent.MouseButtonPress,
-            QEvent.MouseMove,
-            QEvent.MouseButtonRelease,
-            QEvent.KeyPress,
-            QEvent.KeyRelease,
-        ):
+        if t in ACTIVITY_EVENT_TYPES:
             self._controller.bump_activity()
 
         return False
@@ -128,12 +166,16 @@ class AutoExportController(QObject):
     def __init__(self):
         super().__init__()
 
-        self.enabled = _read_setting("enabled", "0") == "1"
+        # Always start disabled on app launch.
+        self.enabled = False
         self.delay_s = float(_read_setting("delay_s", "2.0"))
         self.output_dir = _read_setting("output_dir", "")
         self.base_name = _read_setting("base_name", "")
         self.format_str = _read_setting("format", "png").lower()
         self.mode = _read_setting("mode", "overwrite")  # overwrite | increment | timestamp
+
+        # Keep persisted state aligned with startup default.
+        _write_setting("enabled", "0")
 
         self._ignored_roots = set()
 
@@ -276,7 +318,8 @@ class AutoExportDocker(DockWidget):
         # Enable
         self.enable_cb = QCheckBox("Enable auto export")
         self.enable_cb.setChecked(self._c.enabled)
-        self.enable_cb.stateChanged.connect(self._on_enable_changed)
+        # Use boolean signal to avoid Qt5/Qt6 enum/int differences.
+        self.enable_cb.toggled.connect(self._on_enable_changed)
         layout.addWidget(self.enable_cb)
 
         # Delay
@@ -367,8 +410,8 @@ class AutoExportDocker(DockWidget):
         self._c.register_ignored_root(root)
         self._c.register_ignored_root(self)
 
-    def _on_enable_changed(self, state: int) -> None:
-        self._c.set_enabled(state == Qt.Checked)
+    def _on_enable_changed(self, checked: bool) -> None:
+        self._c.set_enabled(checked)
 
     def _on_delay_changed(self, value: float) -> None:
         self._c.set_delay(value)
@@ -431,8 +474,7 @@ class AutoExportExtension(QObject):
 
             factory = DockWidgetFactory(
                 PLUGIN_ID,
-                DockWidgetFactoryBase.DockRight,
+                _dock_right_position(),
                 docker_creator,
             )
             Krita.instance().addDockWidgetFactory(factory)
-
