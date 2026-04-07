@@ -2,7 +2,7 @@ import os
 import re
 from datetime import datetime
 
-from krita import DockWidget, DockWidgetFactory, DockWidgetFactoryBase, InfoObject, Krita
+from krita import DockWidget, InfoObject, Krita
 
 try:
     # Krita 6.x (Qt6/PyQt6)
@@ -44,15 +44,7 @@ except ImportError:
     )
 
 
-PLUGIN_ID = "auto_export"
 SETTINGS_GROUP = "auto_export"
-
-
-def _dock_right_position():
-    dock_position = getattr(DockWidgetFactoryBase, "DockPosition", None)
-    if dock_position is not None and hasattr(dock_position, "DockRight"):
-        return dock_position.DockRight
-    return DockWidgetFactoryBase.DockRight
 
 
 def _event_type(name: str):
@@ -448,33 +440,3 @@ class AutoExportDocker(DockWidget):
         # Required override by Krita.
         # Keep a reference if you want to use canvas-specific signals later.
         self._canvas = canvas
-
-
-class AutoExportExtension(QObject):
-    """
-    This object is created by Krita when the plugin loads.
-    We register a DockWidget factory once per process.
-    """
-
-    _registered = False
-    _controller = None
-
-    def __init__(self, window):
-        super().__init__()
-        self.window = window
-
-        if AutoExportExtension._controller is None:
-            AutoExportExtension._controller = AutoExportController()
-
-        if not AutoExportExtension._registered:
-            AutoExportExtension._registered = True
-
-            def docker_creator():
-                return AutoExportDocker(AutoExportExtension._controller)
-
-            factory = DockWidgetFactory(
-                PLUGIN_ID,
-                _dock_right_position(),
-                docker_creator,
-            )
-            Krita.instance().addDockWidgetFactory(factory)
